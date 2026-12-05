@@ -3,63 +3,61 @@
   <p>Agentic Test-Time Policy Optimization for Robot Learning</p>
   <p>
     <a href="https://arxiv.org/abs/2612.05579"><img alt="Read the paper" src="https://img.shields.io/badge/Paper-arXiv-9f2440?style=flat&amp;logo=arxiv&amp;logoColor=white"></a>
-    <a href="https://agentic-ttpo.github.io/"><img alt="Explore the project page" src="https://img.shields.io/badge/Project-Interactive%20demo-287b9e?style=flat"></a>
+    <a href="https://agentic-ttpo.github.io/"><img alt="Project Page" src="https://img.shields.io/badge/Project-Page-287b9e?style=flat"></a>
   </p>
   <img src="docs/media/workflow.gif" width="1154" alt="The policy rolls out in a simulator, the agent edits failed chunks, and the rubric supplies feedback for policy optimization">
 </div>
 
-Agentic TTPO improves a robot policy using an agent's search over local trajectory edits. In each round, a frozen policy generates rollouts. The agent proposes a 32-step edit for a failed rollout, the simulator replays its prefix and runs the edit, and the policy resumes execution. The rubric evaluates the result. The updated policy can run on its own at deployment.
+Agentic TTPO improves robot policies with local corrections found by a general-purpose agent. The agent edits a short segment of a failed rollout in simulation, and the policy resumes execution. A rubric selects successful rollouts for training so the updated policy can run on its own.
 
-## Run an experiment
+## Environment setup
 
-Install the code inside the simulator and model environment for your recipe. See the pinned sources, assets, and condition manifests in [Runtime setup](docs/runtime.md).
+Install uv and create a virtual environment from the repository root. The Fast-WAM example uses Python 3.10. [Install uv](https://docs.astral.sh/uv/getting-started/installation/)
 
 ```sh
-python -m pip install -e .
-
-agentic-ttpo config --benchmark libero-plus --model fastwam --suite spatial
-
-torchrun --standalone --nproc-per-node=4 -m agentic_ttpo.cli train \
-  --benchmark libero-plus --model fastwam --suite spatial \
-  --failure-sample-weight zero --backend fsdp --rounds 5 \
-  --agent-model "GPT-6.1 Sol" --reasoning-effort xhigh \
-  --output runs/fastwam-spatial
+uv venv --python 3.10
 ```
 
-Use `evaluate` for independent policy rollouts or `search` for agent-assisted evaluation. Pass a round's `checkpoint.pt` with `--checkpoint`. Add YAML overlays with `--config`, or set an individual value such as `--set train.max_updates=1`. A short rollout check can use `--limit 2` and `--set benchmark.max_steps=10`.
+Install the recipe's simulator and model dependencies into `.venv`, set its checkpoint and data paths, and sign in to the search agent's CLI. [Runtime setup](docs/runtime.md)
 
-| Benchmark | Policy | Conditions per round | Predicted / executed actions | Epochs | Window / stride | Global batch | Reference weight |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| LIBERO-Plus | Fast-WAM | Full suite | 32 / 10 | 2 | 32 / 10 | 72 | 0.10 |
-| LIBERO-Plus | π₀.₅ | Full suite | 10 / 5 | 2 | 10 / 10 | 72 | 0.10 |
-| RoboCasa | π₀.₅ | 200 | 50 / 25 | 20 | 50 / 25 | 16 | 0.01 |
-| RoboTwin 2.0, randomized | π₀.₅ | 400 | 50 / 25 | 20 | 50 / 25 | 16 | 0.01 |
+```sh
+uv pip install -e .
+```
 
-The default recipes use five rounds, four agent attempts, AdamW at $10^{-6}$, and gradient clipping at 1. LIBERO-Plus runs one selected suite at a time. The four suite sizes are 2,402 Spatial, 2,518 Object, 2,591 Goal, and 2,519 Long. Use `--backend deepspeed` for ZeRO-2 or `--backend ddp` for replicated updates. The global batch must divide evenly across ranks and microbatches.
+## Training
 
-### Flow-GRPO
+Start the Fast-WAM recipe on LIBERO-Plus with two GPUs.
 
-Set `flow_grpo.failure_sample_weight` in a recipe or pass `--failure-sample-weight` to select the training objective. [Flow-GRPO implementation](src/agentic_ttpo/algorithms/flow_grpo.py)
+```sh
+uv run --no-sync torchrun --standalone --nproc-per-node=2 \
+  -m agentic_ttpo.cli train --benchmark libero-plus --model fastwam
+```
 
-- `zero` gives failures zero weight. Flow matching uses successful original rollouts, accepted edits, and selected expert demonstrations. Edited actions and their corresponding Fast-WAM video intervals receive 5× weight.
-- `negative` computes signed advantages within groups of stochastic rollouts from the same initial state. Each denoising transition uses the clipped likelihood ratio and analytic KL in Equations (5)–(9).
+## Data and search
 
-### Data and search
+Each round generates rollouts from the benchmark's initial conditions. The default training recipe uses successful original rollouts and refinements accepted by the rubric.
 
-The configs contain four model and benchmark recipes, agent settings, and experiment overlays. The LIBERO-Plus expert baseline uses `configs/experiments/libero-expert.yaml`. In `zero` mode, `data.train_on` selects successful episode sources and `data.limits` sets their sample counts. Set search depth with `agent.attempts` and model effort with `agent.reasoning_effort`. [Configs](configs)
+| Experiment | Starting checkpoint | Rollout data |
+| --- | --- | --- |
+| LIBERO-Plus · Fast-WAM | [`libero_uncond_2cam224.pt`][fastwam] | [All variants of the selected LIBERO-Plus suite][libero-plus] |
+| LIBERO-Plus · π₀.₅ | [OpenPI `pi05_libero`][pi05-libero] · [Normalization assets][pi05-assets] | [All variants of the selected LIBERO-Plus suite][libero-plus] · [Spatial, Object, and Long rollout archive][pi05-rollouts] |
+| RoboCasa · π₀.₅ (main and KL ablation) | [`pi05-robocasa-H50`][robocasa-h50] | [Fixed 200-condition panel and scene records][experiment-backup] · [Rollout archive][robocasa-rollouts] |
+| RoboTwin 2.0 Randomized · π₀.₅ | [RoboTwin π₀.₅ recipe checkpoint][pi05-robotwin] | Fixed 400-condition panel described in Appendix D.4 · [Simulator assets][robotwin-assets] |
 
-`configs/experiments/search-scaling.yaml` runs the fixed 200-condition panel at depths 1, 2, 4, 8, and 16. It evaluates each successful edit against the matched control from the same anchor.
+- The expert baseline starts from the same Fast-WAM checkpoint and uses the [four-suite LIBERO-Plus demonstrations][expert-data].
+- Search scaling uses the Fast-WAM checkpoint on the fixed 200-condition LIBERO-Plus panel. [Panel backup][experiment-backup] · [Search config](configs/experiments/search-scaling.yaml)
 
-## Code layout
-
-| Path | Responsibility |
-| --- | --- |
-| `configs/` | Experiment and agent settings |
-| `src/agentic_ttpo/algorithms/flow_grpo.py` | Flow-GRPO sampling, sample weighting, and objectives |
-| `src/agentic_ttpo/rollout.py` and `benchmarks.py` | One simulator worker pool and its benchmark bindings |
-| `src/agentic_ttpo/policies.py` | Fast-WAM and π₀.₅ preprocessing, inference, and training interfaces |
-| `src/agentic_ttpo/agent.py` and `data.py` | Local edit search and episode data |
-| `src/agentic_ttpo/train.py` and `distributed.py` | Round loop, global batches, optimizer backends, and policy checkpoints |
+[fastwam]: https://huggingface.co/yuanty/fastwam/tree/8eaceeb24c3cc92ff2a9c9a9d266a4941b836705
+[libero-plus]: https://huggingface.co/datasets/Sylvest/LIBERO-plus/tree/dd2bd61b7d9a6fef1abc52d606e983b41886a149
+[pi05-libero]: https://huggingface.co/datasets/BruceYuan/rollout-records-71091fbc/blob/c568aca197e43acb60e094a0fdeca48e97941649/files/agenticrl/harnesses/libero_plus_pi05/policy_assets/pi05_libero/model.safetensors
+[pi05-assets]: https://huggingface.co/datasets/BruceYuan/rollout-records-71091fbc/blob/c568aca197e43acb60e094a0fdeca48e97941649/archives/conditions-001.tar
+[pi05-rollouts]: https://huggingface.co/datasets/BruceYuan/rollout-records-71091fbc/tree/c568aca197e43acb60e094a0fdeca48e97941649/archives
+[robocasa-h50]: https://huggingface.co/DAVIAN-Robotics/pi05-robocasa-H50/tree/7797df709e41f6bd632ed24eaa06fe2ab79cb2cf
+[robocasa-rollouts]: https://huggingface.co/datasets/BruceYuan/agenticrl-research-core/blob/dd6b268753cc4568f8ea2014b602b40e56847ea4/migration/astra-prior-ab-20261128/archives/robocasa-trajectories.tar.zst
+[experiment-backup]: https://huggingface.co/datasets/BruceYuan/agenticrl-research-core/tree/dd6b268753cc4568f8ea2014b602b40e56847ea4/snapshots/20261124T050613Z_core
+[pi05-robotwin]: https://huggingface.co/motus-robotics/pi0.5_robotwin2/tree/effc6e1a99bd4d0edf9447e8ba313def67649cfe
+[robotwin-assets]: https://huggingface.co/datasets/TianxingChen/RoboTwin2.0/tree/3dc3b798668feb99ac61cc9086d84cbcc3d79186
+[expert-data]: https://huggingface.co/datasets/Sylvest/libero_plus_data_4suite/tree/1a0f5c97a96e4187fbe52331b9a484f21d244bb2
 
 ## Citation
 
@@ -72,5 +70,3 @@ The configs contain four model and benchmark recipes, agent settings, and experi
   year = {2026}
 }
 ```
-
-[Contributing](CONTRIBUTING.md) · [MIT License](LICENSE)
