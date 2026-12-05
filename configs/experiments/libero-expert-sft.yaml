@@ -1,0 +1,10 @@
+data:
+  train_on: [expert]
+  expert:
+    - format: libero-lerobot
+      repo_id: Sylvest/libero_plus_data_4suite
+      revision: 1a0f5c9
+      root: "${TTPO_LIBERO_EXPERT_DATA}"
+      episodes_by_suite: {spatial: 4320, object: 4520, goal: 4243, long: 2791}
+agent:
+  enabled: false

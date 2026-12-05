@@ -1,0 +1,33 @@
+benchmark:
+  name: robotwin-randomized
+  manifest: "${TTPO_ROBOTWIN_MANIFEST}"
+  runtime: "${TTPO_ROBOTWIN_RUNTIME}"
+  source: "${TTPO_ROBOTWIN_SIM_SOURCE}"
+  conditions_per_round: 400
+  num_tasks: 50
+
+policy:
+  name: pi05
+  implementation: openpi-robotwin
+  checkpoint: "${TTPO_PI05_ROBOTWIN_CHECKPOINT}"
+  runtime: "${TTPO_ROBOTWIN_RUNTIME}"
+  source: "${TTPO_OPENPI_SOURCE}"
+  action_dim: 32
+  native_action_dim: 14
+  openpi_config: pi05_aloha_full_base
+  horizon: 50
+  denoise_steps: 10
+  time_shift: 1.0
+
+rollout:
+  execute_steps: 25
+  anchor_stride: 1
+
+train:
+  epochs: 20
+  global_batch_size: 16
+  window_stride: 25
+  reference_weight: 0.01
+
+sft:
+  video_weight: 0.0

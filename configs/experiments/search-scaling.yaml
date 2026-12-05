@@ -1,0 +1,10 @@
+rounds: 1
+benchmark:
+  suite: all
+  manifest: "${TTPO_LIBERO_SCALING_PANEL}"
+  conditions_per_round: 200
+agent:
+  reasoning_effort: medium
+  attempts: 16
+  evaluation_depths: [1, 2, 4, 8, 16]
+  require_failed_control: true

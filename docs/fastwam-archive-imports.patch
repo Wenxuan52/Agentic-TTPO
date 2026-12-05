@@ -1,0 +1,36 @@
+--- a/src/fastwam/datasets/lerobot/lerobot/datasets/utils.py
++++ b/src/fastwam/datasets/lerobot/lerobot/datasets/utils.py
+@@ -284 +284 @@
+-def [REDACTED](items_dict: dict[torch.Tensor | None]):
++def hf_transform_to_torch(items_dict: dict[torch.Tensor | None]):
+--- a/src/fastwam/datasets/lerobot/lerobot/lerobot_dataset.py
++++ b/src/fastwam/datasets/lerobot/lerobot/lerobot_dataset.py
+@@ -56 +56 @@
+-    [REDACTED],
++    hf_transform_to_torch,
+@@ -615 +615 @@
+-        hf_dataset.set_transform([REDACTED])
++        hf_dataset.set_transform(hf_transform_to_torch)
+@@ -624 +624 @@
+-        hf_dataset.set_transform([REDACTED])
++        hf_dataset.set_transform(hf_transform_to_torch)
+@@ -950 +950 @@
+-        self.hf_dataset.set_transform([REDACTED])
++        self.hf_dataset.set_transform(hf_transform_to_torch)
+--- a/src/fastwam/datasets/lerobot3/lerobot_dataset.py
++++ b/src/fastwam/datasets/lerobot3/lerobot_dataset.py
+@@ -27 +27 @@
+-    [REDACTED],
++    hf_transform_to_torch,
+@@ -177 +177 @@
+-        dataset.set_transform([REDACTED])
++        dataset.set_transform(hf_transform_to_torch)
+--- a/src/fastwam/models/wan22/helpers/io.py
++++ b/src/fastwam/models/wan22/helpers/io.py
+@@ -89,3 +89,3 @@
+-            from huggingface_hub import snapshot_download as [REDACTED]
+-
+-            [REDACTED](
++            from huggingface_hub import snapshot_download as hf_snapshot_download
++
++            hf_snapshot_download(

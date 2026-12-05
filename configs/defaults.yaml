@@ -1,0 +1,44 @@
+algorithm: sft
+rounds: 5
+seed: 20261204
+output: runs/agentic-ttpo
+
+data:
+  expert: []
+  train_on: [original, refined, expert]
+
+rollout:
+  workers_per_rank: 4
+  inference_batch_size: 1
+  edit_horizon: 32
+
+agent:
+  enabled: true
+  model: gpt-6.1-sol
+  reasoning_effort: xhigh
+  attempts: 4
+  concurrency: 4
+  command: null
+  timeout_seconds: 900
+
+train:
+  backend: fsdp
+  precision: bf16
+  micro_batch_size: 1
+  learning_rate: 0.000001
+  betas: [0.9, 0.999]
+  weight_decay: 0.0
+  max_grad_norm: 1.0
+  max_updates: null
+  cpu_offload: false
+  save_checkpoints: true
+
+sft:
+  edit_weight: 5.0
+  action_weight: 1.0
+
+flow_grpo:
+  group_size: 4
+  clip: 0.2
+  advantage_epsilon: 0.000001
+  diffusion_scale: 0.1

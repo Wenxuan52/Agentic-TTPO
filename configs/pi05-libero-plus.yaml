@@ -1,0 +1,35 @@
+benchmark:
+  name: libero-plus
+  suite: spatial
+  suite_sizes: {spatial: 2402, object: 2518, goal: 2591, long: 2519}
+  manifest: "${TTPO_LIBERO_MANIFEST}"
+  runtime: "${TTPO_LIBERO_RUNTIME}"
+  native: "${TTPO_LIBERO_NATIVE}"
+  assets: "${TTPO_LIBERO_ASSETS}"
+  verify_native: true
+
+policy:
+  name: pi05
+  implementation: openpi
+  runtime: "${TTPO_LIBERO_RUNTIME}"
+  source: "${TTPO_OPENPI_SOURCE}"
+  checkpoint: "${TTPO_PI05_LIBERO_CHECKPOINT}"
+  norm_stats: "${TTPO_PI05_LIBERO_NORM_STATS}"
+  tokenizer: "${TTPO_PI05_TOKENIZER}"
+  action_dim: 32
+  horizon: 10
+  denoise_steps: 5
+  time_shift: 1.0
+
+rollout:
+  execute_steps: 5
+  anchor_stride: 5
+
+train:
+  epochs: 2
+  global_batch_size: 72
+  window_stride: 10
+  reference_weight: 0.1
+
+sft:
+  video_weight: 0.0

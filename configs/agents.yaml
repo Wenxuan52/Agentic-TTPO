@@ -1,0 +1,28 @@
+models:
+  GPT-6.1 Terra: gpt-6.1-terra
+  GPT-6.1 Sol: gpt-6.1-sol
+  GPT-6.2 Sol: gpt-6.2-sol
+  GPT-6.2 Astra: gpt-6.2-astra
+  Claude Opus 5.5: claude-opus-5-5
+  Claude Sonnet 5.5: claude-sonnet-5-5
+  Claude Haiku 5.5: claude-haiku-5-5
+  Claude Fable 5.2: claude-fable-5-2
+
+commands:
+  codex: [codex]
+  claude:
+    - claude
+    - --print
+    - --no-session-persistence
+    - --restricted
+    - --strict-mcp-config
+    - --tools
+    - Read
+    - --allowedTools
+    - Read
+    - --add-dir
+    - "{evidence_dir}"
+    - --model
+    - "{model}"
+    - --effort
+    - "{reasoning_effort}"

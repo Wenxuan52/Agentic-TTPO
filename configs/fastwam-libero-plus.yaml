@@ -1,0 +1,33 @@
+benchmark:
+  name: libero-plus
+  suite: spatial
+  suite_sizes: {spatial: 2402, object: 2518, goal: 2591, long: 2519}
+  manifest: "${TTPO_LIBERO_MANIFEST}"
+  runtime: "${TTPO_LIBERO_RUNTIME}"
+  native: "${TTPO_LIBERO_NATIVE}"
+  assets: "${TTPO_LIBERO_ASSETS}"
+  verify_native: true
+
+policy:
+  name: fastwam
+  checkpoint: "${TTPO_FASTWAM_CHECKPOINT}"
+  source: "${TTPO_FASTWAM_SOURCE}"
+  text_cache: "${TTPO_FASTWAM_TEXT_CACHE}"
+  runtime: "${TTPO_LIBERO_RUNTIME}"
+  action_dim: 7
+  horizon: 32
+  denoise_steps: 10
+  time_shift: 5.0
+
+rollout:
+  execute_steps: 10
+  anchor_stride: 10
+
+train:
+  epochs: 2
+  global_batch_size: 72
+  window_stride: 10
+  reference_weight: 0.1
+
+sft:
+  video_weight: 1.0

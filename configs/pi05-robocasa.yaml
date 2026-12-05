@@ -1,0 +1,33 @@
+benchmark:
+  name: robocasa
+  manifest: "${TTPO_ROBOCASA_MANIFEST}"
+  runtime: "${TTPO_ROBOCASA_RUNTIME}"
+  source: "${TTPO_ROBOCASA_SOURCE}"
+  states: "${TTPO_ROBOCASA_FIXED_STATES}"
+  conditions_per_round: 200
+  num_tasks: 24
+
+policy:
+  name: pi05
+  implementation: lerobot
+  checkpoint: "${TTPO_PI05_ROBOCASA_CHECKPOINT}"
+  tokenizer: "${TTPO_PI05_ROBOCASA_TOKENIZER}"
+  runtime: "${TTPO_ROBOCASA_LEROBOT_SOURCE}"
+  action_dim: 32
+  native_action_dim: 12
+  horizon: 50
+  denoise_steps: 10
+  time_shift: 1.0
+
+rollout:
+  execute_steps: 25
+  anchor_stride: 1
+
+train:
+  epochs: 20
+  global_batch_size: 16
+  window_stride: 25
+  reference_weight: 0.01
+
+sft:
+  video_weight: 0.0
