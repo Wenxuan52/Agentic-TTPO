@@ -14,6 +14,7 @@ from agentic_ttpo.config import require_path
 
 
 def json_write(path, value):
+    """Write JSON atomically to the destination path."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".partial")
@@ -22,6 +23,7 @@ def json_write(path, value):
 
 
 def json_rows(path):
+    """Read episode rows from a JSON or JSON Lines manifest."""
     path = Path(path)
     if path.suffix == ".jsonl":
         return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
@@ -36,6 +38,7 @@ def json_rows(path):
 
 
 def seed_for(*keys):
+    """Derive a stable numeric seed from identifying values."""
     return int.from_bytes(hashlib.sha256(str(keys).encode()).digest()[:7], "big")
 
 
@@ -49,6 +52,7 @@ class Condition:
 
 
 def conditions(config, limit=None):
+    """Load the selected benchmark conditions and rollout budgets."""
     benchmark = config["benchmark"]
     rows = json_rows(require_path(benchmark["manifest"], "benchmark.manifest"))
     suite = benchmark.get("suite", "all")
@@ -102,11 +106,13 @@ class EpisodeFile:
     """An observation at index t precedes action t, with one terminal observation."""
 
     def __init__(self, file, prototype):
+        """Start an episode file with its initial observation."""
         self.file = file
         self.file.create_group("observations")
         self.append_observation(prototype)
 
     def _append(self, name, value):
+        """Append one array to an expandable dataset."""
         value = np.asarray(value)
         if name not in self.file:
             self.file.create_dataset(
@@ -119,16 +125,19 @@ class EpisodeFile:
         values[-1] = value
 
     def append_observation(self, obs):
+        """Append every field of a simulator observation."""
         for key, value in obs.items():
             self._append(f"observations/{key}", value)
 
     def append(self, action, following):
+        """Append an action and its following observation."""
         self._append("actions", np.asarray(action, dtype=np.float32))
         self.append_observation(following)
 
 
 @contextmanager
 def episode_file(path, observation, *, retain=True):
+    """Record an episode in a temporary file and publish it on completion."""
     if not retain:
         yield None
         return
@@ -144,10 +153,12 @@ def episode_file(path, observation, *, retain=True):
 
 
 def observation_at(handle, step):
+    """Read all observation fields at a rollout step."""
     return {key: value[step] for key, value in handle["observations"].items()}
 
 
 def read_window(item, policy, *, video=True):
+    """Read the observations and actions for one training window."""
     episode, window = item
     with h5py.File(episode.path, "r") as handle:
         obs = observation_at(handle, window.start)
@@ -162,6 +173,7 @@ def read_window(item, policy, *, video=True):
 
 
 def load_transition(item):
+    """Read one denoising transition and its group advantage."""
     episode, position, denoise, advantage = item
     with h5py.File(episode.path, "r") as handle:
         obs = observation_at(handle, episode.query_steps[position])
@@ -181,6 +193,7 @@ def load_transition(item):
 
 
 def save_paths(path, paths):
+    """Store the behavior policy's denoising paths in an episode file."""
     with h5py.File(path, "a") as handle:
         group = handle.create_group("denoising")
         for name in paths[0]:
@@ -210,11 +223,13 @@ def expert_episodes(config, output, ranks):
 
 
 def _libero_expert(source, suite, output, ranks):
+    """Convert the selected LIBERO-Plus demonstrations to episode files."""
     import av
     import pyarrow.parquet
     from scipy.spatial.transform import Rotation
 
     def frames(path):
+        """Decode the first video stream into RGB frames."""
         with av.open(str(path)) as container:
             for frame in container.decode(video=0):
                 yield frame.to_ndarray(format="rgb24")
@@ -248,6 +263,7 @@ def _libero_expert(source, suite, output, ranks):
                 rotations = Rotation.from_rotvec(state[:, 3:6]).as_quat().astype(np.float32)
 
                 def observation(t, left, right):
+                    """Combine camera frames and proprioception at an expert step."""
                     return {
                         "agentview_image": left[::-1, ::-1].copy(),
                         "robot0_eye_in_hand_image": right[::-1, ::-1].copy(),
@@ -263,7 +279,7 @@ def _libero_expert(source, suite, output, ranks):
                     for t, pair in enumerate(aligned, start=1):
                         previous = observation(t, *pair)
                         record.append(action[t - 1], previous)
-                    if record.position != length - 1:
+                    if len(record.file["observations/robot0_eef_pos"]) != length:
                         raise ValueError(f"Expert frames do not align with actions in {name}/{i}")
                     record.append(action[-1], previous)
             if length < 1:

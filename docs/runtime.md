@@ -2,7 +2,7 @@
 
 Each recipe uses the native simulator and model library for its setting. Install this repository inside that Python environment. Select assets by setting the environment variables in the recipe or by overriding the corresponding YAML keys. The CLI resolves paths at launch and records the resolved recipe alongside its outputs.
 
-Install the `deepspeed` extra for ZeRO-2. The two-A800 Fast-WAM short test uses `--set train.cpu_offload=true`. CPU optimizer offload uses DeepSpeed CPU AdamW. If the extension builds on first use, the environment needs a C++ compiler, Ninja, and development headers matching the Python interpreter.
+Install the `deepspeed` extra for ZeRO-2. Set `train.cpu_offload=true` to use DeepSpeed CPU AdamW. Building that extension requires a C++ compiler, Ninja, and development headers matching the Python interpreter.
 
 ## LIBERO-Plus
 
@@ -58,4 +58,4 @@ LIBERO-Plus proposals use the simulator's local move, grip, wait, and replay pri
 
 A preprocessed expert manifest uses `format: episode-h5`. Each row records `id`, `path`, `task`, and `language`. The HDF5 file contains `actions` and an `observations` group with one array per observation field. Each observation array contains one more entry than the action array. Use the field names emitted by the corresponding benchmark binding.
 
-Training outputs contain the resolved recipe, original and candidate trajectories, round metrics, and a policy-only checkpoint. Each round starts a fresh AdamW optimizer. Under Flow-GRPO, the denoising trace records the frozen policy's log probabilities and velocities. A policy-only checkpoint can seed a new run with `--checkpoint`.
+Training outputs contain the resolved recipe, original and candidate trajectories, round metrics, and a policy-only checkpoint. Each round starts a fresh AdamW optimizer. Grouped rollouts record the behavior policy's log probabilities and velocities for each denoising transition. Start from a policy checkpoint with `--checkpoint`.

@@ -20,6 +20,7 @@ class Ranks:
 
     @classmethod
     def connect(cls):
+        """Select the local device and initialize the distributed group."""
         rank, size = (int(os.environ.get(key, default)) for key, default in (("RANK", 0), ("WORLD_SIZE", 1)))
         local = int(os.environ.get("LOCAL_RANK", 0))
         if torch.cuda.is_available():
@@ -32,6 +33,7 @@ class Ranks:
         return cls(rank, size, device)
 
     def gather(self, items):
+        """Combine each rank's items in rank order."""
         if self.size == 1:
             return items
         results = [None] * self.size
@@ -39,6 +41,7 @@ class Ranks:
         return list(itertools.chain.from_iterable(results))
 
     def barrier(self):
+        """Synchronize the distributed ranks."""
         if self.size > 1:
             dist.barrier()
 
@@ -60,17 +63,20 @@ def global_batches(items, masses, global_size, seed, ranks):
 
 class Step(torch.nn.Module):
     def __init__(self, policy, objective, config):
+        """Bind the policy, training objective, and recipe."""
         super().__init__()
         self.policy = policy
         self.objective = objective
         self.config = config
 
     def forward(self, items):
+        """Compute the training loss for each item in the batch."""
         return self.objective(self.policy, items, self.config)
 
 
 class Learner:
     def __init__(self, policy, objective, config, ranks):
+        """Configure gradient accumulation and the selected optimizer backend."""
         train = self.train = config["train"]
         self.ranks = ranks
         self.backend = train["backend"]
@@ -90,6 +96,7 @@ class Learner:
             self.model, self.optimizer = self._deepspeed(self.model, self.optimizer)
 
     def _wrap(self, module):
+        """Wrap the training module for its distributed backend."""
         ranks = self.ranks
         if self.backend == "fsdp":
             from torch.distributed.fsdp import CPUOffload, FullyShardedDataParallel, MixedPrecision
@@ -115,6 +122,7 @@ class Learner:
         return module
 
     def _optimizer(self, parameters):
+        """Create AdamW for the trainable parameters."""
         optimizer = torch.optim.AdamW
         if self.backend == "deepspeed" and self.train["cpu_offload"]:
             from deepspeed.ops.adam import DeepSpeedCPUAdam
@@ -127,6 +135,7 @@ class Learner:
         )
 
     def _deepspeed(self, model, optimizer):
+        """Initialize the DeepSpeed engine with ZeRO-2."""
         import deepspeed
 
         # The contiguous ZeRO-2 buffer must fit the largest individual gradient.

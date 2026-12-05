@@ -2,7 +2,7 @@
 
 Open an issue with the behavior you want to change. For a bug, include the recipe, your simulator and model versions, and the smallest command that reproduces it. For a new benchmark, model, or algorithm change, discuss the interface and experiment scope in the issue before opening a pull request.
 
-Keep each pull request focused. Reuse the rollout pool, data format, and learner. Changes to SFT or Flow-GRPO belong in their corresponding algorithm files. Include the settings and checks you ran so reviewers can reproduce the result.
+Keep each pull request focused. Reuse the rollout pool, data format, and learner. Keep Flow-GRPO sampling and objectives in `algorithms/flow_grpo.py`. Include the settings and checks you ran so reviewers can reproduce the result.
 
 ```sh
 python -m pip install -e '.[test]'

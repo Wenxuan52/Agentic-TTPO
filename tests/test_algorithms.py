@@ -7,13 +7,14 @@ import pytest
 import torch
 from torch.distributions import Independent, Normal, kl_divergence
 
-from agentic_ttpo.algorithms import flow_grpo, sft
+from agentic_ttpo.algorithms import flow_grpo
 from agentic_ttpo.config import load
 from agentic_ttpo.data import Condition, Episode
 from agentic_ttpo.distributed import Ranks, global_batches
 
 
 def test_joint_density_and_velocity_kl_match_gaussians():
+    """Compare chunk density and velocity KL with PyTorch distributions."""
     torch.manual_seed(10)
     before, after, old, current = torch.randn(4, 3, 2, 5)
     time = torch.tensor([1.0, 0.8, 0.25])
@@ -29,6 +30,7 @@ def test_joint_density_and_velocity_kl_match_gaussians():
 
 
 def test_signed_ratio_clipping():
+    """Check likelihood clipping for positive and negative advantages."""
     state = torch.zeros(4, 1, 1)
     scalar = torch.full((4,), 0.5)
     diff = torch.full((4,), 0.2)
@@ -44,22 +46,44 @@ def test_signed_ratio_clipping():
 
 
 def test_group_indices_exclude_off_policy_actions():
+    """Check signed group advantages and equal rollout sampling mass."""
     case = Condition("c", "task", "move", 10, {})
     episode = Episode("one", case, "move", "original", Path("path.h5"), 10, 1, query_steps=(0, 5))
     config = {"flow_grpo": {"group_size": 2, "advantage_epsilon": 1e-6}, "policy": {"denoise_steps": 3}}
-    items, weights = flow_grpo.training_items([episode, replace(episode, id="two", reward=0)], config)
+    items, weights = flow_grpo.grouped_items([episode, replace(episode, id="two", reward=0)], config)
     assert len(items) == len(weights) == 12
     assert items[0][-1] > 0 and items[-1][-1] < 0
-    _, weights = flow_grpo.training_items([episode, replace(episode, id="two", query_steps=(0,))], config)
+    _, weights = flow_grpo.grouped_items([episode, replace(episode, id="two", query_steps=(0,))], config)
     assert math.isclose(sum(weights[:6]), sum(weights[6:]))
     with pytest.raises(ValueError, match="behavior policy"):
-        flow_grpo.training_items([replace(episode, source="refined")], config)
+        flow_grpo.grouped_items([replace(episode, source="refined")], config)
 
 
-def test_overlapping_sft_windows_keep_edit_and_trajectory_mass():
+@pytest.mark.parametrize("mode", ["zero", "negative"])
+def test_failure_weight_selects_samples(mode, tmp_path):
+    """Check success-only windows or signed transitions from the same rollouts."""
+    config = load("configs", "libero-plus", "fastwam", overrides=(
+        f"flow_grpo.failure_sample_weight={mode}", "flow_grpo.group_size=2", "train.reference_weight=0",
+    ))
+    case = Condition("c", "task", "move", 2, {})
+    success = Episode("success", case, "move", "original", tmp_path / "success.h5", 2, 1, query_steps=(0,))
+    failure = replace(success, id="failure", reward=0, path=tmp_path / "failure.h5")
+    ranks = Ranks(0, 1, torch.device("cpu"))
+    items, masses, _ = flow_grpo.prepare(None, [success, failure], config, tmp_path, ranks, seed=9)
+    assert math.isclose(sum(masses), 1.0)
+    if mode == "zero":
+        assert [episode for episode, _ in items] == [success]
+    else:
+        assert all(advantage > 0 if episode == success else advantage < 0
+                   for episode, _, _, advantage in items)
+        assert {episode.id for episode, *_ in items} == {"success", "failure"}
+
+
+def test_overlapping_windows_keep_edit_and_trajectory_mass():
+    """Check the total weight of overlapping and edited action windows."""
     horizon, size, interval = 6, 11, (3, 8)
     weights = np.zeros(size)
-    for window in sft.windows(size, horizon, 3, interval, 5.0):
+    for window in flow_grpo.windows(size, horizon, 3, interval, 5.0):
         assert not window.action_weights[window.count:].any()
         weights[window.start : window.start + window.count] += (
             window.action_weights[:window.count] * window.mass / window.count
@@ -70,6 +94,7 @@ def test_overlapping_sft_windows_keep_edit_and_trajectory_mass():
 
 
 def test_global_batch_ownership_and_zero_weight_padding():
+    """Verify sample ownership and zero-mass padding across ranks."""
     items = list(range(11))
     per_rank = [
         list(global_batches(items, [1.0] * len(items), 8, 2026, Ranks(rank, 4, torch.device("cpu"))))
@@ -82,14 +107,22 @@ def test_global_batch_ownership_and_zero_weight_padding():
 
 
 def test_recipe_uses_paper_counts_and_model_aliases():
+    """Verify recipe counts, the default weight, and agent aliases."""
     config = load("configs", "libero-plus", "fastwam", overrides=("agent.model=GPT-6.1 Sol",))
     assert list(config["benchmark"]["suite_sizes"].values()) == [2402, 2518, 2591, 2519]
     assert config["rollout"]["execute_steps"] == 10
     assert config["agent"]["model"] == "gpt-6.1-sol"
     assert config["agent"]["command"] == ["codex"]
+    assert config["flow_grpo"]["failure_sample_weight"] == "zero"
 
     scaling = load("configs", "libero-plus", "fastwam", ("configs/experiments/search-scaling.yaml",),
                    ("agent.model=Claude Fable 5.2",))
     assert scaling["agent"]["model"] == "claude-fable-5-2"
     assert scaling["agent"]["command"][0] == "claude"
     assert scaling["agent"]["reasoning_effort"] == "medium"
+
+
+def test_recipe_validates_failure_sample_weight():
+    """Reject failure sample weights outside the two configured modes."""
+    with pytest.raises(ValueError, match="failure_sample_weight must be zero or negative"):
+        load("configs", "libero-plus", "fastwam", overrides=("flow_grpo.failure_sample_weight=1",))

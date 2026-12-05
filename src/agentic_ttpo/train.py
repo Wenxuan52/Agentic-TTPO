@@ -1,4 +1,4 @@
-"""Round orchestration shared by SFT and Flow-GRPO."""
+"""Rollout collection, evaluation, and Flow-GRPO training rounds."""
 
 import gc
 from collections import Counter
@@ -6,14 +6,15 @@ from collections import Counter
 import torch
 
 from agentic_ttpo import agent
-from agentic_ttpo.algorithms import flow_grpo, sft
-from agentic_ttpo.data import expert_episodes, json_write, load_transition, seed_for
+from agentic_ttpo.algorithms import flow_grpo
+from agentic_ttpo.data import expert_episodes, json_write, seed_for
 from agentic_ttpo.distributed import Learner, global_batches
 from agentic_ttpo.policies import load_policy
 from agentic_ttpo.rollout import Rollout, RolloutPool
 
 
 def _summary(episodes, accepted_at):
+    """Summarize standalone and refined rollout outcomes."""
     stats = {
         "rollouts": len(episodes),
         "successes": sum(episode.reward for episode in episodes),
@@ -25,8 +26,8 @@ def _summary(episodes, accepted_at):
     return stats
 
 
-def _collect(policy, config, cases, ranks, output, *, search=False, evaluation=False):
-    stochastic = config["algorithm"] == "flow-grpo" and not evaluation
+def _collect(policy, config, cases, ranks, output, *, stochastic=False, search=False, evaluation=False):
+    """Distribute rollout sampling and gather the resulting episodes."""
     count = config["flow_grpo"]["group_size"] if stochastic else 1
     source = "evaluation" if evaluation else "original"
     directory = output / "original"
@@ -41,8 +42,7 @@ def _collect(policy, config, cases, ranks, output, *, search=False, evaluation=F
 
 
 def evaluate(config, cases, ranks, output, checkpoint=None, *, search=False):
-    if search and config["algorithm"] == "flow-grpo":
-        raise ValueError("Search scaling uses one deterministic-sampler rollout per condition")
+    """Report standalone or agent-assisted success on the selected conditions."""
     policy = load_policy(config, ranks.device, checkpoint)
     original, _, accepted_at = _collect(policy, config, cases, ranks, output, search=search, evaluation=not search)
     if ranks.rank == 0:
@@ -61,7 +61,8 @@ def evaluate(config, cases, ranks, output, checkpoint=None, *, search=False):
 
 
 def train(config, cases, ranks, output, checkpoint=None):
-    stochastic = config["algorithm"] == "flow-grpo"
+    """Collect training episodes and update the flow policy each round."""
+    stochastic = flow_grpo.uses_grouped_rollouts(config)
     settings = config["train"]
     expert = []
     if not stochastic and "expert" in config["data"]["train_on"]:
@@ -75,26 +76,24 @@ def train(config, cases, ranks, output, checkpoint=None):
         originals, refined, accepted_at = [], [], {}
         if cases:
             originals, refined, accepted_at = _collect(
-                policy, config, cases, ranks, directory, search=not stochastic and config["agent"]["enabled"],
+                policy, config, cases, ranks, directory, stochastic=stochastic,
+                search=not stochastic and config["agent"]["enabled"],
             )
         corpus = originals + refined + expert
         policy.prepare_languages({episode.language for episode in corpus if episode.length})
-        if stochastic:
-            items, masses = flow_grpo.training_items(originals, config)
-            objective, load_item = flow_grpo.objective, load_transition
-        else:
-            items, masses, load_item = sft.prepare(policy, corpus, config, directory, ranks, config["seed"] + number)
-            objective = sft.objective
+        items, masses, load_item = flow_grpo.prepare(
+            policy, corpus, config, directory, ranks, config["seed"] + number,
+        )
         if not items:
             raise RuntimeError(f"Round {number} has no eligible training samples")
 
         policy.train(not stochastic)
-        # The old policy stays frozen in the recorded likelihoods or reference targets.
+        # Rollout records supply the fixed reference targets for this round.
         policy.clear_rollout_caches()
         for parameter in policy.parameters():
             if parameter.requires_grad:
                 parameter.data = parameter.data.float()
-        learner = Learner(policy, objective, config, ranks)
+        learner = Learner(policy, flow_grpo.objective, config, ranks)
         updates, losses = 0, []
         for epoch in range(settings["epochs"]):
             batches = global_batches(items, masses, settings["global_batch_size"],
@@ -114,7 +113,8 @@ def train(config, cases, ranks, output, checkpoint=None):
         if ranks.rank == 0:
             report = {
                 **_summary(originals, accepted_at),
-                "round": number, "algorithm": config["algorithm"],
+                "round": number, "algorithm": "flow-grpo",
+                "failure_sample_weight": config["flow_grpo"]["failure_sample_weight"],
                 "backend": settings["backend"], "world_size": ranks.size, "updates": updates,
                 "training_items": len(items),
                 "successes_by_source": dict(Counter(ep.source for ep in corpus if ep.reward)),

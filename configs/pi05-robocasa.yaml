@@ -29,5 +29,5 @@ train:
   window_stride: 25
   reference_weight: 0.01
 
-sft:
+flow_grpo:
   video_weight: 0.0

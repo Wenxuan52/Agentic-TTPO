@@ -16,6 +16,7 @@ LIBERO_KEYS = (
 
 class LiberoPlus:
     def __init__(self, recipe, condition, scratch):
+        """Load the standalone LIBERO-Plus scene for a fixed condition."""
         add_source(recipe["runtime"], "benchmark.runtime")
         os.environ["AGENTICRL_NATIVE"] = str(require_path(recipe["native"], "benchmark.native"))
         os.environ["AGENTICRL_ASSETS"] = str(require_path(recipe["assets"], "benchmark.assets"))
@@ -29,20 +30,25 @@ class LiberoPlus:
         self.verify_native = recipe.get("verify_native", True)
 
     def observe(self):
+        """Read the current camera and end-effector observations."""
         return self._view(self.env.observe())
 
     @staticmethod
     def _view(raw):
+        """Copy the LIBERO-Plus observation fields used by the policy."""
         return {key: np.array(raw[key], copy=True) for key in LIBERO_KEYS}
 
     def step(self, action):
+        """Apply one action and report the standalone success flag."""
         raw, _, success, _ = self.env.step(action)
         return self._view(raw), bool(success), False
 
     def close(self):
+        """Release the LIBERO-Plus simulator."""
         self.env.close()
 
     def rubric(self, actions, success):
+        """Report standalone success and verify native replay when enabled."""
         report = {"standalone_success": bool(success)}
         if self.verify_native and len(actions):
             from agenticrl_fastwam.envs.native import replay_native
@@ -54,11 +60,13 @@ class LiberoPlus:
         return report
 
     def local_program(self, commands, original, start, budget, append, model_name):
+        """Run the proposed local controller program within its step budget."""
         from agenticrl_fastwam.refine.controls import StyleRobot
         from agenticrl_fastwam.refine.robot import EpisodeFinished
 
         class Record:
             def step(self, action, obs, success):
+                """Append a controller action and its resulting observation."""
                 append(action, LiberoPlus._view(obs), bool(success))
 
         controller = {"model_type": model_name} if model_name != "fastwam" else {}
@@ -81,6 +89,7 @@ class LiberoPlus:
 
 class RoboCasa:
     def __init__(self, recipe, condition, scratch):
+        """Restore the fixed RoboCasa scene and observation adapter."""
         add_source(recipe["runtime"], "benchmark.runtime")
         add_source(recipe["source"], "benchmark.source")
         from environment import StandaloneEnv
@@ -95,25 +104,31 @@ class RoboCasa:
         self.prepare = prepare_observation
 
     def _view(self, raw):
+        """Convert a RoboCasa observation to arrays for the policy."""
         return {key: np.asarray(value).copy() for key, value in self.prepare(raw, True).items()
                 if isinstance(value, (np.ndarray, np.number))}
 
     def observe(self):
+        """Read the current RoboCasa policy observation."""
         return self._view(self.env.observe())
 
     def step(self, action):
+        """Apply one RoboCasa action and report success and termination."""
         raw, reward, done, info = self.env.step(action)
         return self._view(raw), bool(reward), bool(done)
 
     def close(self):
+        """Release the RoboCasa simulator."""
         self.env.close()
 
     def rubric(self, actions, success):
+        """Record the RoboCasa standalone success flag."""
         return {"standalone_success": bool(success)}
 
 
 class RoboTwin:
     def __init__(self, recipe, condition, scratch):
+        """Reset the randomized RoboTwin task at its recorded seed."""
         runtime = add_source(recipe["runtime"], "benchmark.runtime")
         root = add_source(recipe["source"], "benchmark.source")
         add_source(runtime / "vigar/source", "RoboTwin runtime adapter")
@@ -130,6 +145,7 @@ class RoboTwin:
         self.env.set_instruction(instruction=self.language)
 
     def observe(self):
+        """Read three RGB views and the current joint state."""
         raw = self.env.get_obs()
         return {
             **{f"{key}_camera": np.asarray(raw["observation"][f"{key}_camera"]["rgb"]).copy()
@@ -138,19 +154,24 @@ class RoboTwin:
         }
 
     def step(self, action):
+        """Apply a joint command and report success and the step limit."""
         self.env.take_action(action, action_type="qpos")
         return self.observe(), bool(self.env.eval_success), self.env.take_action_cnt >= self.env.step_lim
 
     def close(self):
+        """Release the RoboTwin simulator and its caches."""
         self.env.close_env(clear_cache=True)
 
     def rubric(self, actions, success):
+        """Record the RoboTwin standalone success flag."""
         return {"standalone_success": bool(success)}
 
 
 def _position_signature(env):
     # Match the fixed randomized manifest's rounded SAPIEN actor poses.
+    """Hash the rounded actor poses and articulation states."""
     def pose(obj):
+        """Return rounded position and quaternion coordinates."""
         value = obj.get_pose() if hasattr(obj, "get_pose") else obj.pose
         return [np.round(value.p, 6).tolist(), np.round(value.q, 6).tolist()]
 

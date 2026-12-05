@@ -9,17 +9,19 @@ import torch
 from torch import distributed as dist
 
 from agentic_ttpo import config as recipes
+from agentic_ttpo.algorithms.flow_grpo import uses_grouped_rollouts
 from agentic_ttpo.data import conditions, json_write
 from agentic_ttpo.distributed import Ranks
 from agentic_ttpo.train import evaluate, train
 
 
 def main(argv=None):
+    """Resolve an experiment recipe and run its command."""
     parser = argparse.ArgumentParser(prog="agentic-ttpo", description="Train or evaluate a robot flow policy.")
     parser.add_argument("command", choices=("train", "evaluate", "search", "config"))
     parser.add_argument("--benchmark", required=True, choices=sorted({name for name, _ in recipes.RECIPES}))
     parser.add_argument("--model", required=True, choices=sorted({name for _, name in recipes.RECIPES}))
-    parser.add_argument("--algorithm", choices=("sft", "flow-grpo"))
+    parser.add_argument("--failure-sample-weight", choices=("zero", "negative"))
     parser.add_argument("--backend", choices=("ddp", "deepspeed", "fsdp"))
     parser.add_argument("--rounds", type=int)
     parser.add_argument("--agent-model", help="Agent model identifier or configured display name")
@@ -33,7 +35,8 @@ def main(argv=None):
     parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     args = parser.parse_args(argv)
     switches = {
-        "algorithm": args.algorithm, "train.backend": args.backend, "rounds": args.rounds,
+        "flow_grpo.failure_sample_weight": args.failure_sample_weight,
+        "train.backend": args.backend, "rounds": args.rounds,
         "benchmark.suite": args.suite, "agent.model": args.agent_model,
         "agent.reasoning_effort": args.reasoning_effort,
     }
@@ -46,7 +49,7 @@ def main(argv=None):
     checkpoint = recipes.require_path(str(args.checkpoint), "--checkpoint") if args.checkpoint else None
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be positive")
-    run_rollouts = (args.command != "train" or config["algorithm"] == "flow-grpo"
+    run_rollouts = (args.command != "train" or uses_grouped_rollouts(config)
                     or bool(set(config["data"]["train_on"]) & {"original", "refined"}))
     cases = conditions(config, args.limit) if run_rollouts else []
     ranks = Ranks.connect()

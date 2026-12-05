@@ -33,6 +33,7 @@ class Rollout:
 
 
 def _episode(connection, factory, config, scratch, job):
+    """Run one simulator episode with an optional local edit."""
     env = factory(config["benchmark"], job.condition, scratch)
     if job.condition.language and env.language.strip().casefold() != job.condition.language.strip().casefold():
         env.close()
@@ -45,6 +46,7 @@ def _episode(connection, factory, config, scratch, job):
         obs = env.observe()
         with episode_file(job.path, obs, retain=job.source != "evaluation") as record:
             def append(action, following, reached):
+                """Record an action and advance the stored observation and outcome."""
                 nonlocal obs, success
                 action = np.asarray(action, dtype=np.float32)
                 steps.append(action)
@@ -53,6 +55,7 @@ def _episode(connection, factory, config, scratch, job):
                     record.append(action, obs)
 
             def advance(actions):
+                """Execute actions within the episode's remaining budget."""
                 nonlocal terminated
                 for action in actions:
                     if len(steps) == limit or success or terminated:
@@ -95,6 +98,7 @@ def _episode(connection, factory, config, scratch, job):
 
 
 def _worker(connection, factory, config, visible_device):
+    """Serve rollout requests in a simulator worker process."""
     for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ASTRA_API_KEY",
                 "AIHC_ACCESS_KEY_ID", "AIHC_SECRET_ACCESS_KEY"):
         os.environ.pop(key, None)
@@ -121,12 +125,14 @@ class _Active:
 
 class RolloutPool:
     def __init__(self, config, policy, factory=None):
+        """Configure the simulator pool and the rank's inference policy."""
         self.config = config
         self.policy = policy
         self.factory = factory or ENVIRONMENTS[config["benchmark"]["name"]]
         self.workers = []
 
     def __enter__(self):
+        """Start the simulator worker processes for this rank."""
         context = mp.get_context("spawn")
         visible_device = None
         if self.config["benchmark"]["name"] == "robotwin-randomized" and self.policy.device.type == "cuda":
@@ -149,6 +155,7 @@ class RolloutPool:
         return self
 
     def __exit__(self, *_):
+        """Close worker connections and join the simulator processes."""
         for connection, worker in self.workers:
             try:
                 connection.send(None)
@@ -166,11 +173,13 @@ class RolloutPool:
         self.workers.clear()
 
     def collect(self, jobs, *, stochastic=False):
+        """Batch policy queries while simulator workers execute rollouts."""
         config = self.config["rollout"]
         jobs = iter(jobs)
         active, completed = {}, []
 
         def start(connection):
+            """Send the next queued rollout to an available worker."""
             job = next(jobs, None)
             if job is not None:
                 active[connection] = _Active(job)

@@ -16,6 +16,7 @@ RECIPES = {
 
 
 def read(path):
+    """Read a YAML mapping from a recipe file."""
     with Path(path).open(encoding="utf-8") as handle:
         value = yaml.safe_load(handle)
     if not isinstance(value, dict):
@@ -24,6 +25,7 @@ def read(path):
 
 
 def merge(base, override):
+    """Apply an override mapping recursively to a base recipe."""
     for key, value in override.items():
         if isinstance(value, dict) and isinstance(base.get(key), dict):
             merge(base[key], value)
@@ -33,6 +35,7 @@ def merge(base, override):
 
 
 def expand(value):
+    """Expand environment variables in recipe values."""
     if isinstance(value, dict):
         return {key: expand(item) for key, item in value.items()}
     if isinstance(value, list):
@@ -41,6 +44,7 @@ def expand(value):
 
 
 def require_path(value, label):
+    """Resolve an existing file or directory from a recipe value."""
     if not value or re.search(r"\$\{[^}]+\}", os.fspath(value)):
         raise ValueError(f"Set {label} in the recipe or environment ({value})")
     path = Path(value).expanduser().resolve()
@@ -50,6 +54,7 @@ def require_path(value, label):
 
 
 def add_source(value, label):
+    """Add a source checkout and its source directory to the import path."""
     path = require_path(value, label)
     for directory in (path, path / "src"):
         if directory.is_dir() and str(directory) not in sys.path:
@@ -58,6 +63,7 @@ def add_source(value, label):
 
 
 def load(root, benchmark, model, overlays=(), overrides=()):
+    """Resolve the benchmark, policy, and overrides into one recipe."""
     root = Path(root)
     try:
         recipe = RECIPES[benchmark, model]
@@ -87,9 +93,11 @@ def load(root, benchmark, model, overlays=(), overrides=()):
 
 
 def validate(config):
+    """Validate training, rollout, and agent settings for the resolved recipe."""
     rollout, policy, train = (config[name] for name in ("rollout", "policy", "train"))
-    if config["algorithm"] not in {"sft", "flow-grpo"}:
-        raise ValueError("Choose sft or flow-grpo")
+    flow = config["flow_grpo"]
+    if flow["failure_sample_weight"] not in ("zero", "negative"):
+        raise ValueError("flow_grpo.failure_sample_weight must be zero or negative")
     if train["backend"] not in {"ddp", "deepspeed", "fsdp"}:
         raise ValueError("Choose ddp, deepspeed or fsdp")
     if train["precision"] not in {"fp32", "bf16"}:
@@ -117,15 +125,15 @@ def validate(config):
         raise ValueError("Set at least two denoising steps and a positive time shift")
     if rollout["inference_batch_size"] > rollout["workers_per_rank"]:
         raise ValueError("Inference batch exceeds the number of rollout workers")
-    if train["reference_weight"] < 0 or not 0 < config["flow_grpo"]["clip"] < 1:
+    if train["reference_weight"] < 0 or not 0 < flow["clip"] < 1:
         raise ValueError("Invalid KL coefficient or clipping range")
-    if config["flow_grpo"]["group_size"] < 2:
+    if flow["group_size"] < 2:
         raise ValueError("Flow-GRPO needs at least two samples per initial condition")
     for name in ("diffusion_scale", "advantage_epsilon"):
-        if config["flow_grpo"][name] <= 0:
+        if flow[name] <= 0:
             raise ValueError(f"flow_grpo.{name} must be positive")
     if not set(config["data"]["train_on"]) <= {"original", "refined", "expert"}:
-        raise ValueError("SFT sources are original, refined and expert")
+        raise ValueError("Training sources are original, refined and expert")
     if config["agent"]["enabled"] and config["agent"]["attempts"] < 1:
         raise ValueError("Agent search needs at least one attempt")
     if config["rounds"] > 1 and not train["save_checkpoints"]:

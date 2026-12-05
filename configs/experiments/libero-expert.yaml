@@ -8,3 +8,5 @@ data:
       episodes_by_suite: {spatial: 4320, object: 4520, goal: 4243, long: 2791}
 agent:
   enabled: false
+flow_grpo:
+  failure_sample_weight: zero

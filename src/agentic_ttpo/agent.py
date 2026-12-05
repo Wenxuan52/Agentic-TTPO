@@ -26,6 +26,7 @@ class Failure:
 
 
 def prepare_failure(episode, directory, rollout):
+    """Build the evidence and legal edit anchors for a failed rollout."""
     maximum = min(episode.length - 1, episode.condition.limit - rollout["edit_horizon"])
     anchors = list(range(0, maximum + 1, rollout["anchor_stride"]))
     if not anchors:
@@ -52,6 +53,7 @@ def prepare_failure(episode, directory, rollout):
 
 
 def parse_edit(value, failure, horizon, model_output, libero):
+    """Validate a proposed chunk edit and convert it to a rollout command."""
     start = value.get("start_step")
     if type(start) is not int or start not in failure.anchors:
         raise ValueError("Choose one of the provided anchor steps")
@@ -89,6 +91,7 @@ def parse_edit(value, failure, horizon, model_output, libero):
 
 
 def propose(failure, attempt, root, config):
+    """Ask the configured agent for one local edit and record the result."""
     settings, rollout = config["agent"], config["rollout"]
     parent = failure.parent
     directory = (root / parent.id / f"attempt-{attempt:02d}").resolve()
@@ -173,6 +176,7 @@ def propose(failure, attempt, root, config):
 
 
 def refine(pool, originals, config, root):
+    """Search failed episodes and collect the accepted edits."""
     settings = config["agent"]
     if not settings["enabled"]:
         return [], {}
