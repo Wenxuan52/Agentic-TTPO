@@ -35,7 +35,7 @@ uv run --no-sync torchrun --standalone --nproc-per-node=2 \
 
 ## Data Source
 
-The public release contains experiment configs, initial-condition manifests, and checkpoint downloads. [Agentic TTPO on Hugging Face](https://huggingface.co/datasets/BruceYuan/Agentic-TTPO)
+The public release contains experiment configs and checkpoint downloads. [Agentic TTPO on Hugging Face](https://huggingface.co/datasets/BruceYuan/Agentic-TTPO)
 
 ## Citation
 
