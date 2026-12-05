@@ -1,5 +1,5 @@
 <div align="center">
-  <h1>Agentic TTPO</h1>
+  <h1><img src="docs/media/readme-cover.webp" width="1154" alt="Agentic TTPO"></h1>
   <p>Agentic Test-Time Policy Optimization for Robot Learning</p>
   <p>
     <a href="https://arxiv.org/abs/2612.05579"><img alt="Read the paper" src="https://img.shields.io/badge/Paper-arXiv-9f2440?style=flat&amp;logo=arxiv&amp;logoColor=white"></a>
