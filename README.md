@@ -33,11 +33,11 @@ uv run --no-sync torchrun --standalone --nproc-per-node=2 \
   -m agentic_ttpo.cli train --benchmark libero-plus --model fastwam
 ```
 
-## Data and search
+## Data Source
 
 Each round generates rollouts from the benchmark's initial conditions. The default training recipe uses successful original rollouts and refinements accepted by the rubric.
 
-| Experiment | Starting checkpoint |
+| Experiment | Sources |
 | --- | --- |
 | LIBERO-Plus · Fast-WAM | [`libero_uncond_2cam224.pt`][fastwam] |
 | LIBERO-Plus · π₀.₅ | [OpenPI `pi05_libero`][pi05-libero] · [Normalization assets][pi05-assets] |
